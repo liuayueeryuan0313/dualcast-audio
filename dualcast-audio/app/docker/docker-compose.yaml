@@ -1,0 +1,66 @@
+services:
+  airplay:
+    image: dualcast-shairport:5.6.3-volsync1
+    container_name: dualcast-airplay
+    network_mode: host
+    restart: unless-stopped
+    cap_add: [SYS_NICE]
+    entrypoint: ["/bin/sh", "/bridge/receiver-start", "air"]
+    environment:
+      ENABLE_AVAHI: "0"
+      DUALCAST_STATE: /state
+      SPEAKER_NAME: "${speaker_name:-STANMORE IV}"
+      ALSA_CARD: "${audio_card:-0}"
+      ALSA_PCM_DEVICE: "${pcm_device:-0}"
+      ALSA_MIXER: "${mixer_control:-Headphone}"
+    devices: ["/dev/snd:/dev/snd"]
+    volumes:
+      - ./receiver-start:/bridge/receiver-start:ro
+      - ./bin:/bridge/bin:ro
+      - "${TRIM_PKGVAR:-/var/apps/dualcast-audio/var}/runtime:/state"
+      - /var/run/dbus:/var/run/dbus:ro
+      - /var/run/avahi-daemon:/var/run/avahi-daemon:ro
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "3"
+
+  miplay:
+    image: ghcr.io/para-ecoli/miplay-bridge:0.1.2@sha256:f8c6a38201c297f73f874153b1c4b1e3361d33852372e44f065b5aaff28f53b9
+    container_name: dualcast-miplay
+    init: true
+    stop_grace_period: 25s
+    network_mode: host
+    restart: unless-stopped
+    cap_add: [SYS_NICE]
+    entrypoint: ["/bin/sh", "/bridge/receiver-start", "miplay"]
+    devices: ["/dev/snd:/dev/snd"]
+    environment:
+      DUALCAST_STATE: /state
+      SPEAKER_NAME: "${speaker_name:-STANMORE IV}"
+      BRIDGE_BIND: "0.0.0.0"
+      BRIDGE_PORT: "18492"
+      MPD_PORT: "18494"
+      MPD_START_TIMEOUT_SECONDS: "90"
+      BRIDGE_VOLUME_DEFAULT: "60"
+      BRIDGE_LOG_LEVEL: "info"
+      MIPLAY_ENABLED: "true"
+      MIPLAY_CONTROL_PORT: "8899"
+      MIPLAY_ALSA_BUFFER_US: "60000"
+      DLNA_ENABLED: "true"
+      ALSA_CARD: "${audio_card:-0}"
+      ALSA_PCM_DEVICE: "${pcm_device:-0}"
+      ALSA_MIXER: "${mixer_control:-Headphone}"
+      BRIDGE_VOLUME_CONTROL: "${mixer_control:-Headphone}"
+      TZ: Asia/Shanghai
+    volumes:
+      - ./receiver-start:/bridge/receiver-start:ro
+      - ./mpd.conf.template:/etc/miplay-bridge/mpd.conf.template:ro
+      - ./bin:/bridge/bin:ro
+      - "${TRIM_PKGVAR:-/var/apps/dualcast-audio/var}/runtime:/state"
+      - "${TRIM_PKGVAR:-/var/apps/dualcast-audio/var}/miplay:/data"
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "3"
+

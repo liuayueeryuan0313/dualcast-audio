@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "dualcast-audio.main": {
+      "title": "声桥",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "http",
+      "url": "/cgi/ThirdParty/dualcast-audio/index.cgi/",
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
+    }
+  }
+}

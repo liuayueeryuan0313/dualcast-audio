@@ -1,0 +1,87 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.48 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  color: #f1f6f3;
+  background: #111918;
+  --panel: #192321;
+  --line: #33403a;
+  --dim: #aabbb4;
+  --mint: #b4f4b8;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; }
+main { width: min(920px, 100%); margin: auto; padding: clamp(20px, 5vw, 50px); }
+header, nav, .identity, .card-top, .dialog-header, .dialog-actions { display: flex; align-items: center; gap: 10px; }
+header { justify-content: space-between; margin-bottom: 26px; flex-wrap: wrap; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(1.3rem, 4vw, 2rem); font-weight: 680; letter-spacing: -0.045em; overflow-wrap: anywhere; }
+.host-ip { color: var(--dim); font-size: .8rem; margin-top: 2px; font-variant-numeric: tabular-nums; }
+h2 { font-size: .98rem; }
+h3 { font-size: .9rem; margin-top: 16px; }
+.mark { display: inline-flex; justify-content: center; align-items: center; gap: 3px; flex: 0 0 38px; height: 38px; background: var(--mint); border-radius: 11px; }
+.mark i { width: 3px; height: 9px; background: #223728; border-radius: 3px; }
+.mark i:nth-child(2), .mark i:nth-child(4) { height: 15px; }
+.mark i:nth-child(3) { height: 22px; }
+button, select, input:not([type=range]) { font: inherit; border-radius: 8px; background: #222f2b; color: inherit; border: 1px solid var(--line); }
+button { padding: 7px 11px; cursor: pointer; font-size: .82rem; white-space: nowrap; }
+button:hover { border-color: #789286; }
+button:disabled { opacity: .55; cursor: wait; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+.layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: start; }
+.sidebar { display: grid; gap: 14px; }
+section, dialog { border-radius: 17px; border: 1px solid var(--line); background: var(--panel); }
+section { padding: 18px; min-width: 0; }
+.card-top, .dialog-header, .dialog-actions { justify-content: space-between; }
+#track-heading, .subtle, .format { color: var(--dim); font-size: .8rem; }
+.badge { background: #293b32; color: var(--mint); border: 1px solid #395344; border-radius: 7px; padding: 3px 7px; font-size: .74rem; }
+.cover { display: grid; place-items: center; position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 12px; margin-top: 14px;
+  background: radial-gradient(circle at 26% 18%, #527963 0%, #2e5344 35%, #1c332a 70%); }
+.cover img { width: 100%; height: 100%; inset: 0; object-fit: cover; position: absolute; }
+.record { display: block; width: 61%; aspect-ratio: 1; border-radius: 50%; transform: rotate(-16deg); background: repeating-radial-gradient(circle, #182a22 0 4px, #203429 5px 6px);
+  box-shadow: 0 12px 30px #0e1f1970; position: relative; }
+.record::after { content: ""; position: absolute; inset: 37%; border-radius: 50%; background: radial-gradient(circle, #173024 0 12%, #c8e9ad 13% 58%, #95b981 59%); }
+.track { padding-top: 14px; }
+.track h2 { font-size: 1.26rem; line-height: 1.3; overflow-wrap: anywhere; }
+.track p { color: var(--dim); font-size: .85rem; margin-top: 4px; overflow-wrap: anywhere; }
+.playback-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.playback-controls button { padding-inline: 4px; min-height: 38px; }
+.playback-controls button:disabled { cursor: default; }
+#playback-notice { margin-top: 8px; }
+.format { display: block; margin-top: 8px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.format[hidden] { display: none; }
+output { color: var(--mint); font-size: 1.65rem; line-height: 1; font-weight: 650; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; height: 22px; margin: 14px 0 5px; accent-color: var(--mint); cursor: pointer; }
+input[type=range]:disabled { cursor: default; }
+ul { list-style: none; margin: 8px 0 0; padding: 0; }
+li { display: flex; align-items: start; gap: 10px; justify-content: space-between; border-top: 1px solid var(--line); padding: 10px 0; min-width: 0; font-size: .87rem; }
+li:first-child { border-top: none; }
+li:last-child { padding-bottom: 0; }
+li strong { font-weight: 580; }
+small { display: block; color: var(--dim); font-size: .75rem; overflow-wrap: anywhere; margin-top: 2px; }
+.receiver-state { text-align: right; color: var(--dim); font-size: .75rem; overflow-wrap: anywhere; }
+.connected { color: var(--mint); }
+.notice { font-size: .82rem; color: #f1cc9b; margin-top: 12px; }
+dialog { color: inherit; width: min(540px, calc(100vw - 32px)); padding: 21px; }
+dialog::backdrop { background: #05120fc9; }
+dialog label { display: grid; gap: 7px; margin: 14px 0; font-size: .88rem; }
+dialog input, select { padding: 9px; }
+.primary { background: var(--mint); color: #142317; border-color: var(--mint); }
+.lansync { margin-top: 14px; }
+.lansync .card-top { align-items: baseline; flex-wrap: wrap; }
+#lansync-form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lansync-address { display: grid; gap: 5px; flex: 1 1 12rem; min-width: 0; }
+.lansync-address label, .lansync-adjust, #lansync-diagnostics { font-size: .82rem; }
+#lansync-ip { width: 100%; padding: 8px 10px; }
+#lansync-form button { min-height: 40px; }
+#lansync-error { overflow-wrap: anywhere; }
+#lansync-diagnostics { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+#lansync-diagnostics summary { cursor: pointer; }
+#lansync-metrics { margin-top: 8px; }
+.lansync-adjust { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; }
+#lansync-calibration-value { font-size: .9rem; }
+pre { border-radius: 9px; padding: 11px; overflow: auto; max-height: 180px; white-space: pre-wrap; overflow-wrap: anywhere; background: #111918; font-size: .73rem; }
+.help { margin-bottom: 0; }
+.help dt { font-weight: 650; margin-top: 11px; }
+.help dd { margin: 3px 0 0; color: var(--dim); font-size: .85rem; }
+@media (max-width: 590px) { .layout { grid-template-columns: 1fr; } .cover { max-height: 330px; } }

@@ -1,0 +1,5 @@
+/dualcast-audio/app/docker/bin/
+/dualcast-audio/app/docker/*.tar
+*.fpk
+__pycache__/
+.env

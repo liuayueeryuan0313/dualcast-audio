@@ -1,0 +1,358 @@
+// Command miplay-bridge is the MiPlay Bridge (妙播桥) MiPlay + DLNA local audio bridge.
+//
+// Responsibilities, in startup order:
+//
+//  1. probe the host sound card through /dev/snd (NEVER /proc/asound, which is
+//     not readable inside the container); the bridge never touches ALSA mixer
+//     controls;
+//  2. render /etc/mpd.conf and supervise the MPD playback kernel (serves the
+//     DLNA session and every URL submitted through the HTTP API);
+//  3. bring up the sound-card arbitration engine, the MiPlay receiver (mDNS
+//     advertising, binary control channel, ffmpeg|aplay realtime pipeline)
+//     and the DLNA MediaRenderer (SSDP + SOAP + GENA);
+//  4. serve the HTTP API, the DLNA device paths and the
+//     embedded console on port 8092.
+//
+// MPD is GPL-2.0 third-party software executed as an independent process; this
+// program neither links nor modifies it.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/miplay-bridge/miplay-bridge/internal/alsa"
+	"github.com/miplay-bridge/miplay-bridge/internal/api"
+	"github.com/miplay-bridge/miplay-bridge/internal/config"
+	"github.com/miplay-bridge/miplay-bridge/internal/dlna"
+	"github.com/miplay-bridge/miplay-bridge/internal/lansync"
+	"github.com/miplay-bridge/miplay-bridge/internal/logging"
+	"github.com/miplay-bridge/miplay-bridge/internal/miplay"
+	"github.com/miplay-bridge/miplay-bridge/internal/mix"
+	"github.com/miplay-bridge/miplay-bridge/internal/mpd"
+	"github.com/miplay-bridge/miplay-bridge/internal/output"
+)
+
+// Exit codes are stable so the compose restart policy and the operator can
+// tell the failure classes apart.
+const (
+	exitOK               = 0
+	exitConfig           = 2
+	exitSoundCardMissing = 3
+	exitKernelFailed     = 5
+	exitReceiverFailed   = 6
+)
+
+func main() {
+	// `miplay-bridge healthcheck` is what the container healthcheck runs.
+	if len(os.Args) > 1 && strings.EqualFold(os.Args[1], "healthcheck") {
+		os.Exit(runHealthcheck())
+	}
+
+	showVersion := flag.Bool("version", false, "print the bridge version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("miplay-bridge " + api.Version)
+		return
+	}
+
+	if err := run(); err != nil {
+		// run() already logged the operator-facing detail.
+		os.Exit(exitCodeFor(err))
+	}
+}
+
+// exitError carries the process exit code alongside the error.
+type exitError struct {
+	code int
+	err  error
+}
+
+func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Unwrap() error { return e.err }
+
+func exitCodeFor(err error) int {
+	var coded *exitError
+	if errors.As(err, &coded) {
+		return coded.code
+	}
+	return 1
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid configuration:", err)
+		return &exitError{code: exitConfig, err: err}
+	}
+	logger := logging.New(cfg.LogLevel)
+	slog.SetDefault(logger)
+
+	logger.Info("miplay-bridge starting",
+		"version", api.Version,
+		"port", cfg.Port,
+		"alsa_device", cfg.ALSAHardwareDevice(),
+		"mpd", cfg.MPDAddress(),
+		"music_directory", cfg.MPDMusicDirectory,
+		"miplay_enabled", cfg.MiPlayEnabled,
+		"dlna_enabled", cfg.DLNAEnabled,
+	)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Step 1: sound card self-check.
+	report, probeErr := alsa.Probe(cfg, logger)
+	if probeErr != nil {
+		logger.Error("sound card self-check failed: this container does not apply to this host",
+			"error", probeErr,
+			"hint", "if the host has no sound card, do not enable deploy/docker-compose.miplay-bridge.yml",
+		)
+		return &exitError{code: exitSoundCardMissing, err: probeErr}
+	}
+	logger.Info("sound card ready",
+		"device", report.HardwareDevice,
+		"pcm_access", report.PCMAccess,
+		"control_access", report.ControlAccess,
+	)
+
+	// Step 2: MPD playback kernel.
+	manager := mpd.NewManager(cfg, logger)
+	if err := manager.LoadTemplate(); err != nil {
+		logger.Error("could not load the MPD configuration template", "error", err)
+		return &exitError{code: exitKernelFailed, err: err}
+	}
+	if err := manager.Start(ctx); err != nil {
+		logger.Error("could not start the MPD playback kernel", "error", err)
+		return &exitError{code: exitKernelFailed, err: err}
+	}
+	manager.Supervise(ctx)
+
+	// Step 3: sound-card arbitration engine. Every writer (MiPlay, DLNA,
+	// API) goes through the engine, so the exclusive ALSA device is never
+	// claimed twice.
+	engine := output.New(cfg, logger, manager)
+	engine.Supervise(ctx)
+
+	// Both receivers use the same ALSA control, including during handoff.
+	// In dualcast mode, savedMixer owns the configured system control directly,
+	// so skip the redundant full ALSA enumeration on startup.
+	var receiver *miplay.Receiver
+	var lanSync *lansync.Receiver
+	mixer := mix.New(cfg, logger)
+	if dir := os.Getenv("DUALCAST_STATE"); dir != "" {
+		lanSync = lansync.New(ctx, logger, cfg.ALSAHardwareDevice(),
+			func() error { return engine.Claim(output.SourceLanSync) },
+			func() { engine.Release(output.SourceLanSync) })
+		configureDualcast(ctx, dir, cfg, logger, engine, &receiver, lanSync)
+	} else {
+		if state, mixerErr := mixer.State(ctx); mixerErr != nil {
+			logger.Warn("hardware mixer state is unavailable; the console panel and the protocol volume degrade",
+				"error", mixerErr, "amixer", cfg.AmixerPath)
+		} else if control := mix.ResolveSystemControl(state, cfg.VolumeControl); control != "" && cfg.VolumeControl != "software" {
+			mixer.SetSystemControl(control)
+			logger.Info("protocol volume bound to the hardware mixer", "volume_control", control, "card", cfg.Card)
+		} else {
+			logger.Warn("no ALSA control carries a playback volume; the phone slider and DLNA volume stay at full scale",
+				"hint", "set BRIDGE_VOLUME_CONTROL to a control listed by `amixer scontrols`")
+		}
+		engine.SetSystemMixer(mixer)
+	}
+
+	// Step 4: MiPlay receiver (mDNS + control channel + realtime pipeline).
+	if cfg.MiPlayEnabled {
+		receiver = miplay.NewReceiver(cfg, logger, miplayHooks(engine, logger))
+		if err := receiver.Start(ctx); err != nil {
+			logger.Error("could not start the MiPlay receiver", "error", err)
+			_ = manager.Stop(context.Background())
+			return &exitError{code: exitReceiverFailed, err: err}
+		}
+	} else {
+		logger.Info("miplay receiver disabled by configuration")
+	}
+
+	// Step 4b: DLNA MediaRenderer.
+	var renderer *dlna.Renderer
+	if cfg.DLNAEnabled {
+		renderer = dlna.NewRenderer(cfg, logger, engine, api.Version)
+		if err := renderer.Start(ctx); err != nil {
+			logger.Error("could not start the DLNA renderer", "error", err)
+			if receiver != nil {
+				receiver.Shutdown()
+			}
+			_ = manager.Stop(context.Background())
+			return &exitError{code: exitReceiverFailed, err: err}
+		}
+	} else {
+		logger.Info("dlna renderer disabled by configuration")
+	}
+
+	// Step 5: HTTP API + embedded console + DLNA paths.
+	lanToken := loadLANToken(os.Getenv("DUALCAST_STATE"))
+
+	tone := api.NewToneProvider(cfg)
+	server := api.New(api.Options{
+		Config:   cfg,
+		Logger:   logger,
+		Report:   report,
+		Engine:   engine,
+		MiPlay:   receiver,
+		DLNA:     renderer,
+		Tone:     tone,
+		Mixer:    mixer,
+		LanToken: lanToken,
+		LanSync:  lanSync,
+	})
+	httpServer := &http.Server{
+		Addr:              cfg.Addr(),
+		Handler:           server.Routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.Info("http api listening", "address", cfg.Addr())
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
+		close(serveErr)
+	}()
+
+	select {
+	case err := <-serveErr:
+		if err != nil {
+			logger.Error("http api failed", "error", err)
+			if renderer != nil {
+				renderer.Shutdown()
+			}
+			if receiver != nil {
+				receiver.Shutdown()
+			}
+			_ = manager.Stop(context.Background())
+			return &exitError{code: exitKernelFailed, err: err}
+		}
+	case <-ctx.Done():
+		logger.Info("shutdown signal received")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("http shutdown was not clean", "error", err)
+	}
+	if lanSync != nil {
+		if err := lanSync.Stop(shutdownCtx); err != nil {
+			logger.Warn("could not stop LanSync cleanly", "error", err)
+		}
+	}
+	if renderer != nil {
+		renderer.Shutdown()
+	}
+	if receiver != nil {
+		receiver.Shutdown()
+	}
+	if err := manager.Stop(shutdownCtx); err != nil {
+		logger.Warn("could not stop the playback kernel cleanly", "error", err)
+	}
+	logger.Info("miplay-bridge stopped")
+	return nil
+}
+
+// miplayHooks connect the MiPlay receiver to the arbitration engine. The
+// engine is the single authority on who owns the sound card; the receiver
+// only ever asks. The volume hooks drive the hardware mixer through short
+// timeouts: they run inside the control-session loop, so they must never
+// stall the protocol.
+func miplayHooks(engine *output.Engine, logger *slog.Logger) miplay.Hooks {
+	volumeCtx := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), 2*time.Second)
+	}
+	return miplay.Hooks{
+		Claim: func() error {
+			if err := engine.Claim(output.SourceMiPlay); err != nil {
+				return fmt.Errorf("%w: %v", miplay.ErrDeviceBusy, err)
+			}
+			return nil
+		},
+		Release: func() {
+			engine.Release(output.SourceMiPlay)
+		},
+		SetVolume: func(percent int) {
+			ctx, cancel := volumeCtx()
+			defer cancel()
+			if _, err := engine.SetVolume(ctx, percent); err != nil {
+				// The phone slider must never trigger a reconnect over a failed
+				// write; the session stays alive and the console can retry.
+				logger.Warn("could not mirror the miplay volume onto the hardware mixer",
+					"error", err, "volume", percent)
+			}
+		},
+		Volume: func() (int, bool) {
+			ctx, cancel := volumeCtx()
+			defer cancel()
+			percent, _, err := engine.Volume(ctx)
+			if err != nil {
+				return 0, false
+			}
+			return percent, true
+		},
+	}
+}
+
+// runHealthcheck probes the local HTTP API. It is used by the container
+// healthcheck and returns a process exit code.
+func runHealthcheck() int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "healthcheck: invalid configuration:", err)
+		return 1
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "healthcheck: request failed:", err)
+		return 1
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthcheck: unhealthy status", response.StatusCode)
+		return 1
+	}
+	return 0
+}
+
+// loadLANToken keeps a stable token for the LAN shortcut endpoint so iOS
+// Shortcuts (and any HomeKit bridge) can reach POST /api/volume off-host.
+// The file lives in the state directory and is created on first start.
+func loadLANToken(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	path := filepath.Join(dir, "lan-token")
+	if data, err := os.ReadFile(path); err == nil {
+		if token := strings.TrimSpace(string(data)); len(token) >= 8 {
+			return token
+		}
+	}
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	token := hex.EncodeToString(buf)
+	if err := os.WriteFile(path, []byte(token+"\n"), 0600); err != nil {
+		return ""
+	}
+	return token
+}

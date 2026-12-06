@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>声桥</title>
+  <link rel="stylesheet" href="./panel.css?v=opt1">
+  <script defer src="./panel.js?v=opt1"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><div><h1 id="name">声桥</h1><p id="host-ip" class="host-ip" hidden></p></div></div>
+      <nav aria-label="管理"><button id="settings-open">改名 / 设置</button><button id="logs-open">日志</button><button id="help-open">说明</button></nav>
+    </header>
+    <div class="layout">
+      <section class="playing" aria-labelledby="track-heading">
+        <div class="card-top"><span id="track-heading">正在播放</span><span class="badge" id="protocol">待机</span></div>
+        <div class="cover"><span class="record" aria-hidden="true"></span><img id="art" alt="曲目封面" hidden></div>
+        <div class="track">
+          <h2 id="track">等待投放</h2>
+          <p id="track-detail" hidden></p>
+          <div id="playback-controls" class="playback-controls" role="group" aria-label="播放控制" hidden>
+            <button type="button" data-playback="previous" disabled>上一首</button>
+            <button type="button" data-playback="pause" disabled>暂停</button>
+            <button type="button" data-playback="play" disabled>播放</button>
+            <button type="button" data-playback="next" disabled>下一首</button>
+          </div>
+          <p id="playback-notice" role="status" hidden></p>
+          <span class="format" id="format" hidden></span>
+          <span class="format" id="bitrate" hidden></span>
+          <span class="format" id="transport-rate" hidden></span>
+          <span class="format" id="output-format" hidden></span>
+        </div>
+      </section>
+      <div class="sidebar">
+        <section aria-labelledby="volume-title">
+          <div class="card-top"><h2 id="volume-title">声卡音量</h2><output for="volume" id="volume-value">—</output></div>
+          <input id="volume" type="range" aria-labelledby="volume-title" min="0" max="100" step="1" disabled>
+          <p class="subtle" id="audio" hidden></p>
+        </section>
+        <section aria-labelledby="device-title">
+          <div class="card-top"><h2 id="device-title">设备与连接</h2></div>
+          <ul id="receivers" aria-live="polite">
+            <li><span>AirPlay</span></li><li><span>小米妙播</span></li><li><span>DLNA</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="lansync" aria-labelledby="lansync-heading">
+      <div class="card-top">
+        <h2 id="lansync-heading">连接同频</h2>
+        <span class="subtle" id="lansync-state" role="status"></span>
+      </div>
+      <form id="lansync-form">
+        <div class="lansync-address">
+          <label for="lansync-ip">发送端 IP</label>
+          <input id="lansync-ip" name="ip" placeholder="例如 10.0.0.100" inputmode="decimal"
+                 autocomplete="off" spellcheck="false" maxlength="15" required>
+        </div>
+        <button class="primary" type="submit" id="lansync-start" disabled>开始收听</button>
+        <button type="button" id="lansync-stop" hidden>断开</button>
+      </form>
+      <p class="notice" id="lansync-error" role="status" hidden></p>
+      <details id="lansync-diagnostics" hidden>
+        <summary>播放诊断与校准</summary>
+        <p class="subtle" id="lansync-metrics"></p>
+        <div class="lansync-adjust">
+          <label for="lansync-calibration">同步微调</label>
+          <output for="lansync-calibration" id="lansync-calibration-value">0 ms</output>
+        </div>
+        <input id="lansync-calibration" type="range" min="-300" max="300" step="1" value="0">
+      </details>
+    </section>
+    <p class="notice" id="notice" role="status" hidden></p>
+  </main>
+
+  <dialog id="settings">
+    <form id="settings-form">
+      <div class="dialog-header"><h2>音箱设置</h2><button type="button" data-close="settings">关闭</button></div>
+      <label>音箱名称<input id="speaker-name" name="name" maxlength="48" required></label>
+      <label>AirPlay 版本<select id="air-mode" name="air_mode"><option value="airplay2">AirPlay 2</option><option value="classic">AirPlay 1</option></select></label>
+      <div class="dialog-actions"><p class="subtle">保存时会重新广播设备。</p><button class="primary" id="save" type="submit">保存</button></div>
+      <p class="notice" id="settings-error" role="status" hidden></p>
+    </form>
+  </dialog>
+
+  <dialog id="logs">
+    <div class="dialog-header"><h2>接收日志</h2><div><button id="logs-refresh">刷新</button><button data-close="logs">关闭</button></div></div>
+    <h3>AirPlay</h3><pre id="air-log"></pre>
+    <h3>小米妙播 / DLNA</h3><pre id="bridge-log"></pre>
+  </dialog>
+
+  <dialog id="help">
+    <div class="dialog-header"><h2>说明</h2><button data-close="help">关闭</button></div>
+    <dl class="help">
+      <dt>投放</dt><dd>在手机上选择对应协议的接收器。新投放会释放之前的声卡占用。</dd>
+      <dt>同频</dt><dd>输入电脑上同频 C 的 IPv4 地址即可收听。声卡被占用时等待，其他投放可以接管声卡。</dd>
+      <dt>音量</dt><dd>所有音源共用硬件音量。飞牛会记住最后的音量和静音状态。</dd>
+      <dt>音质</dt><dd>AirPlay 和 DLNA 支持无损来源。小米妙播使用 AAC，由手机决定流格式。</dd>
+      <dt>码率</dt><dd>AirPlay 音频载荷和妙播 AAC 帧按约一秒的音频时长计算。妙播 MPEG-TS 接收速率包含容器开销。DLNA 媒体码率由 MPD 提供，声卡 PCM 数据率按实际输出规格计算。</dd>
+    </dl>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,11 @@
+appname=dualcast-audio
+version=0.2.1
+display_name=声桥
+desc=通过 AirPlay、小米妙播和 DLNA 将手机音频投放到飞牛 NAS 的声卡。
+platform=all
+source=thirdparty
+maintainer=DualCast Audio
+distributor=DualCast Audio
+desktop_uidir=ui
+desktop_applaunchname=dualcast-audio.main
+ctl_stop=true

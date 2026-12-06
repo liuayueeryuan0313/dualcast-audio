@@ -1,0 +1,59 @@
+[
+  {
+    "stepTitle": "设置投放名称和输出声卡",
+    "items": [
+      {
+        "type": "text",
+        "field": "speaker_name",
+        "label": "音箱名称",
+        "initValue": "STANMORE IV",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入音箱名称"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "audio_card",
+        "label": "ALSA 声卡编号",
+        "initValue": "0",
+        "rules": [
+          {
+            "pattern": "^(?:[0-9]|[12][0-9]|3[0-2])$",
+            "message": "请输入 0 到 32 之间的声卡编号"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "pcm_device",
+        "label": "ALSA 播放设备编号",
+        "initValue": "0",
+        "rules": [
+          {
+            "pattern": "^(?:[0-9]|[12][0-9]|3[0-2])$",
+            "message": "请输入 0 到 32 之间的设备编号"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "mixer_control",
+        "label": "硬件音量控制名",
+        "initValue": "Headphone",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入控制名，或填写 software"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "KT USB Audio 的设置为 0 / 0 / Headphone。其他声卡可填写自己的控制名，或填 software 使用软件音量。"
+      }
+    ]
+  }
+]

@@ -1,0 +1,32 @@
+#!/bin/bash
+
+### This script is called after the user installs the application.
+### It imports the bundled Shairport Sync image so the compose file can
+### reference a local tag that no registry serves.
+
+set -u
+
+image="dualcast-shairport:5.6.3-volsync1"
+dest="${TRIM_APPDEST:-}"
+if [ -z "$dest" ]; then dest="/vol1/@appcenter/${TRIM_APPNAME:-dualcast-audio}"; fi
+tarball="$dest/docker/shairport-5.6.3-volsync1.tar"
+
+if ! command -v docker >/dev/null 2>&1; then
+    printf '%s\n' '未找到 docker 命令，跳过接收端镜像导入。' >&2
+    exit 0
+fi
+
+if docker image inspect "$image" >/dev/null 2>&1; then
+    exit 0
+fi
+
+if [ ! -f "$tarball" ]; then
+    printf '未找到镜像包 %s，跳过导入。\n' "$tarball" >&2
+    exit 0
+fi
+
+if ! docker load -i "$tarball" >/dev/null 2>&1; then
+    printf '%s\n' '接收端镜像导入失败，请手动执行：docker load -i '"$tarball" >&2
+fi
+
+exit 0

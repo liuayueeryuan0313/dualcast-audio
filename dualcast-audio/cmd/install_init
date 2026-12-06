@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+if [ ! -x /usr/bin/python3 ] || [ ! -d /dev/snd ]; then
+    printf '%s\n' '安装需要系统自带的 Python 3 和可用的 ALSA 声卡。请先接好 USB 声卡。' >&2
+    exit 1
+fi
+
+if [ ! -S /var/run/dbus/system_bus_socket ] || [ ! -S /var/run/avahi-daemon/socket ]; then
+    printf '%s\n' '系统的 D-Bus 或 Avahi 当前不可用，无法广播 AirPlay 2。' >&2
+    exit 1
+fi
+
+if ss -Hltn '( sport = :7000 or sport = :8899 or sport = :18492 or sport = :18494 )' | grep -q . ||
+   ss -Hlun '( sport = :319 or sport = :320 )' | grep -q .; then
+    printf '%s\n' '投放端口已占用。请先在飞牛应用中心停止原来的 AirPlay2 / MiXPlay，再安装双协议音箱。' >&2
+    exit 1
+fi
